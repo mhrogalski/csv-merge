@@ -14,86 +14,86 @@ from pathlib import Path
 
 #reads .xlsx/.xls with read_excel and anything else (.csv/.txt) with read_csv
 def read_table(path):
-  if path.suffix.lower() in (".xlsx", ".xls"):
-    return pd.read_excel(path)
-  return pd.read_csv(path)
+    if path.suffix.lower() in (".xlsx", ".xls"):
+        return pd.read_excel(path)
+    return pd.read_csv(path)
 
 def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
-  MSD = read_table(Path(MSD_file))
-  SIRIUS_pd = read_table(Path(SIRIUS_file))
+    MSD = read_table(Path(MSD_file))
+    SIRIUS_pd = read_table(Path(SIRIUS_file))
 
-  output_dir = Path(out_dir_name)
-  #creates ./output on first run so the merge doesn't fail on a fresh checkout
-  output_dir.mkdir(parents=True, exist_ok=True)
+    output_dir = Path(out_dir_name)
+    #creates ./output on first run so the merge doesn't fail on a fresh checkout
+    output_dir.mkdir(parents=True, exist_ok=True)
 
-  #timestamped name (local time) so each run keeps its own results, e.g.
-  #2026_08_10_14_30_output_061626_SCRECsoil_Neg_PFASlib.csv
-  timestamp = datetime.now().strftime("%Y_%m_%d_%H_%M")
-  output_location = output_dir / f"{timestamp}_output.csv"
+    #timestamped name (local time) so each run keeps its own results, e.g.
+    #2026_08_10_14_30_output_061626_SCRECsoil_Neg_PFASlib.csv
+    timestamp = datetime.now().strftime("%Y_%m_%d_%H_%M")
+    output_location = output_dir / f"{timestamp}_output.csv"
 
-  #Update RT and M/Z merge windows
-  rt_diff = 0.28 #95% CI RT diff btwn FullScan & AutoMSMS MSD stds
-  mz_diff = 0.005 # 95% CI between MSDIAL m/z and SIRUIS m/z 
+    #Update RT and M/Z merge windows
+    rt_diff = 0.28 #95% CI RT diff btwn FullScan & AutoMSMS MSD stds
+    mz_diff = 0.005 # 95% CI between MSDIAL m/z and SIRUIS m/z
 
-  #----------------------------------------------------------------------------------------------------
-  #compares each MSDial aligned feature with every SIRIUS, and selects only features within a Rt of 0.15
-  #and the MLinivitro M/Z matches MSDial m/z peaks for a given aligned feature (error of 0.004 Sed, 0.004 Wtr)
-  selected_matches = [] # will hold all SIRIUS features that were mactched with MSD featuers
-  match_records = [] #one record per (MSD feature, SIRIUS id, SIRIUS match) - unmatched MSD features contribute none
+    #----------------------------------------------------------------------------------------------------
+    #compares each MSDial aligned feature with every SIRIUS, and selects only features within a Rt of 0.15
+    #and the MLinivitro M/Z matches MSDial m/z peaks for a given aligned feature (error of 0.004 Sed, 0.004 Wtr)
+    selected_matches = [] # will hold all SIRIUS features that were mactched with MSD featuers
+    match_records = [] #one record per (MSD feature, SIRIUS id, SIRIUS match) - unmatched MSD features contribute none
 
-  for label, row in MSD.iterrows():
-    #make a dictionary to hold the key (name) and value (mechanistic target) pairs
-    tmp_dict = {}
-    for title, SIRIUS_row in SIRIUS_pd.iterrows():
-      SIRIUS_matches = []
-      #95% CI RT diff btwn FullScan & AutoMSMS MSD stds (Sed)
-      if (abs(row["Average Rt(min)"] - SIRIUS_row["RT"])) < rt_diff: 
-          #Seperation based on 95% CI between MSDIAL m/z and SIRUIS m/z 
-          if abs((row["Average Mz"] - SIRIUS_row["ionMass"])) < mz_diff: 
-            tmp2 = str(SIRIUS_row["id"])
-            #SIRIUS information you'd like included the dictionary/MSDIAL match
-            tmp = (SIRIUS_row["name"],SIRIUS_row["pubchemids"],SIRIUS_row["formulaRank"],SIRIUS_row["SiriusScore"])
-            #Adds a new key(name) to the dictionary if it isn't already there
-            if tmp2 not in tmp_dict:
-              ML_matches = []
-              ML_matches.append(tmp) #Builds associated row.id, score pairing
-              tmp_dict.update({tmp2: ML_matches}) #updated dictionary with new match
-            else:
-              value = tmp_dict[tmp2] #gets list of values associated with a key(name)
-              value.append(tmp) #adds new row.ID, score with the same name match
-              tmp_dict.update({tmp2: value}) #updates dictionary with new match
-    #flattens the dict into one record per match; an MSD feature with 2 SIRIUS hits yields 2 records,
-    #and one with no hits yields none, so unmatched features drop out of the output entirely
-    for sirius_id, ML_matches in tmp_dict.items():
-      for name, pubchemids, formulaRank, SiriusScore in ML_matches:
-        match_records.append({
-          "MSD_row": label, #positional handle back into MSD, dropped before export
-          "sirius_id": sirius_id,
-          "name": name,
-          "pubchemids": pubchemids,
-          "formulaRank": formulaRank,
-          "SiriusScore": SiriusScore,
-        })
+    for label, row in MSD.iterrows():
+        #make a dictionary to hold the key (name) and value (mechanistic target) pairs
+        tmp_dict = {}
+        for title, SIRIUS_row in SIRIUS_pd.iterrows():
+            SIRIUS_matches = []
+            #95% CI RT diff btwn FullScan & AutoMSMS MSD stds (Sed)
+            if (abs(row["Average Rt(min)"] - SIRIUS_row["RT"])) < rt_diff:
+                #Seperation based on 95% CI between MSDIAL m/z and SIRUIS m/z
+                if abs((row["Average Mz"] - SIRIUS_row["ionMass"])) < mz_diff:
+                    tmp2 = str(SIRIUS_row["id"])
+                    #SIRIUS information you'd like included the dictionary/MSDIAL match
+                    tmp = (SIRIUS_row["name"],SIRIUS_row["pubchemids"],SIRIUS_row["formulaRank"],SIRIUS_row["SiriusScore"])
+                    #Adds a new key(name) to the dictionary if it isn't already there
+                    if tmp2 not in tmp_dict:
+                        ML_matches = []
+                        ML_matches.append(tmp) #Builds associated row.id, score pairing
+                        tmp_dict.update({tmp2: ML_matches}) #updated dictionary with new match
+                    else:
+                        value = tmp_dict[tmp2] #gets list of values associated with a key(name)
+                        value.append(tmp) #adds new row.ID, score with the same name match
+                        tmp_dict.update({tmp2: value}) #updates dictionary with new match
+        #flattens the dict into one record per match; an MSD feature with 2 SIRIUS hits yields 2 records,
+        #and one with no hits yields none, so unmatched features drop out of the output entirely
+        for sirius_id, ML_matches in tmp_dict.items():
+            for name, pubchemids, formulaRank, SiriusScore in ML_matches:
+                match_records.append({
+                    "MSD_row": label, #positional handle back into MSD, dropped before export
+                    "sirius_id": sirius_id,
+                    "name": name,
+                    "pubchemids": pubchemids,
+                    "formulaRank": formulaRank,
+                    "SiriusScore": SiriusScore,
+                })
 
-  #-------------------------------------------------------------------------------------------------------------------------------
+    #-------------------------------------------------------------------------------------------------------------------------------
 
-  #Next task: Sort the UA matches by the frequency of names. Keep only the 5 most frequent names for each MSD alignment
-  match_cols = ["MSD_row", "sirius_id", "name", "pubchemids", "formulaRank", "SiriusScore"]
-  matches_df = pd.DataFrame(match_records, columns=match_cols)
+    #Next task: Sort the UA matches by the frequency of names. Keep only the 5 most frequent names for each MSD alignment
+    match_cols = ["MSD_row", "sirius_id", "name", "pubchemids", "formulaRank", "SiriusScore"]
+    matches_df = pd.DataFrame(match_records, columns=match_cols)
 
-  #repeats the MSDIAL row once per match, then glues the SIRIUS columns alongside it
-  repeated_MSD = MSD.loc[matches_df["MSD_row"].tolist()].reset_index(drop=True)
-  results = pd.concat([repeated_MSD, matches_df.drop(columns="MSD_row").reset_index(drop=True)], axis=1)
+    #repeats the MSDIAL row once per match, then glues the SIRIUS columns alongside it
+    repeated_MSD = MSD.loc[matches_df["MSD_row"].tolist()].reset_index(drop=True)
+    results = pd.concat([repeated_MSD, matches_df.drop(columns="MSD_row").reset_index(drop=True)], axis=1)
 
-  #outputs one row per MSDIAL/SIRIUS match, with the SIRIUS hit split into its own columns
-  results.to_csv(output_location, index=False)
-  print(f"Wrote {len(results)} matched rows (from {matches_df['MSD_row'].nunique()} MSDIAL features) to {output_location}")
+    #outputs one row per MSDIAL/SIRIUS match, with the SIRIUS hit split into its own columns
+    results.to_csv(output_location, index=False)
+    print(f"Wrote {len(results)} matched rows (from {matches_df['MSD_row'].nunique()} MSDIAL features) to {output_location}")
 
-  # return file location of where we put the output      
-  return output_location
+    # return file location of where we put the output
+    return output_location
 
 #----------------------
 def peakIDmerge(file_name_list, output_dir) -> str:
-  MSD_file = file_name_list[0]
-  SIRIUS_file = file_name_list[1]
-  return run_the_beast(MSD_file, SIRIUS_file, output_dir)
+    MSD_file = file_name_list[0]
+    SIRIUS_file = file_name_list[1]
+    return run_the_beast(MSD_file, SIRIUS_file, output_dir)
