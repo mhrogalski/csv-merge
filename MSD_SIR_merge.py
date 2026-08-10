@@ -3,16 +3,37 @@ import pandas as pd
 import re
 import csv
 from collections import Counter
+from datetime import datetime
+from pathlib import Path
 #-----------------------------------------------------------------------------------------------------
 
-#NOTE: You will need to delete the top 4 rows of the MSDIAL Data file to get this to work properly 
+#NOTE: You will need to delete the top 4 rows of the MSDIAL Data file to get this to work properly
 #NOTE: need to convert Retention time in sec to min, label new column as RT
 
 ##ADD YOUR FILE NAMES AND LOCATIONS
-MSD = pd.read_csv("./input/061626_SCRECsoil_Neg_PFASlib.csv")
-SIRIUS_pd = pd.read_csv("./input/061626_SCRECsoil_Neg_SIRIUS.csv")
+MSD_file = Path("./input/061626_SCRECsoil_Neg_PFASlib.csv")
+SIRIUS_file = Path("./input/061626_SCRECsoil_Neg_SIRIUS.csv")
 
-output_location = "./output/output.csv"
+output_dir = Path("./output")
+
+
+#reads .xlsx/.xls with read_excel and anything else (.csv/.txt) with read_csv
+def read_table(path):
+  if path.suffix.lower() in (".xlsx", ".xls"):
+    return pd.read_excel(path)
+  return pd.read_csv(path)
+
+
+MSD = read_table(MSD_file)
+SIRIUS_pd = read_table(SIRIUS_file)
+
+#creates ./output on first run so the merge doesn't fail on a fresh checkout
+output_dir.mkdir(parents=True, exist_ok=True)
+
+#timestamped name (local time) so each run keeps its own results, e.g.
+#2026_08_10_14_30_output_061626_SCRECsoil_Neg_PFASlib.csv
+timestamp = datetime.now().strftime("%Y_%m_%d_%H_%M")
+output_location = output_dir / f"{timestamp}_output_{MSD_file.stem}.csv"
 
 #Update RT and M/Z merge windows
 rt_diff = 0.28 #95% CI RT diff btwn FullScan & AutoMSMS MSD stds
@@ -57,3 +78,4 @@ results = pd.concat([MSD, matches_df], axis=1).reindex(MSD.index) #Merge SIRIUS 
 
 #outputs MSDIAL csv with additional columns for EI spectrum split, a list of max masses, and the 5 most frequent UA matches
 results.to_csv(output_location)
+print(f"Wrote {len(results)} rows to {output_location}")
