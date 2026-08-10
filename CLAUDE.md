@@ -27,12 +27,17 @@ Dependencies are expected to be present in the ambient interpreter (currently Py
    - `mz_diff = 0.005` Da — `Average Mz` vs SIRIUS `ionMass`
 
    These are 95% CI values derived from standards; treat them as scientific parameters, not arbitrary constants.
-4. Matches for one MSDIAL row collect into a dict keyed by SIRIUS `id`, valued by a list of `(name, pubchemids, formulaRank, SiriusScore)` tuples. Add fields to that tuple to carry more SIRIUS columns through.
-5. `pd.DataFrame(matches)` + `pd.concat([MSD, matches_df], axis=1)` produces the output.
+4. Matches for one MSDIAL row collect into a dict keyed by SIRIUS `id`, valued by a list of `(name, pubchemids, formulaRank, SiriusScore)` tuples. Add fields to that tuple to carry more SIRIUS columns through — but update the unpacking in the flattening loop and `match_cols` to match.
+5. That dict is flattened into `match_records`, **one record per (MSDIAL feature, SIRIUS id, match tuple)**. Unmatched features contribute zero records and disappear from the output; a feature with two SIRIUS hits contributes two rows carrying identical MSDIAL columns.
+6. `MSD.loc[matches_df["MSD_row"]]` repeats the MSDIAL rows to match, and a `concat(axis=1)` glues the SIRIUS columns alongside.
+
+On the sample data this yields **26 rows from 24 matched features**, out of 2255 MSDIAL features — the output is a small match table, not the full alignment.
 
 ## Invariants worth preserving
 
-**One list entry is appended per MSDIAL row, match or not.** Unmatched rows carry an empty dict (`{}` — 2231 of 2255 rows in the sample data). The final `concat(axis=1).reindex(MSD.index)` is purely positional, so skipping non-matching rows would silently misalign every annotation against the wrong feature. This is the easiest way to break the script while it still appears to run.
+**`MSD_row` carries the join.** The flattening loop stashes the MSDIAL row label in each record, and `MSD.loc[...].reset_index(drop=True)` uses it to repeat source rows before the positional `concat`. Both sides must be index-reset for that concat to line up — dropping either `reset_index` silently reintroduces NaN-filled rows.
+
+**Rows are no longer 1:1 with MSDIAL features.** Anything downstream that assumes one row per feature, or that counts rows to count features, needs `Alignment ID` (which survives in the output) to deduplicate.
 
 **Required input columns.** MSDIAL: `Average Rt(min)`, `Average Mz`. SIRIUS: `RT`, `ionMass`, `id`, `name`, `pubchemids`, `formulaRank`, `SiriusScore`.
 
@@ -47,16 +52,14 @@ Both are documented as `#NOTE` comments and are not enforced in code — the scr
 
 Written to `./output/<YYYY_MM_DD_HH_MM>_output_<MSD input stem>.csv`, with the directory created on demand and the timestamp taken from local time. Both `input/` and `output/` are gitignored, so a fresh clone has no data.
 
-Two quirks in the file, both from `to_csv` defaults and the DataFrame construction — preserved deliberately, but likely to confuse anyone opening the CSV:
+Columns are the 133 MSDIAL columns followed by five match columns: `sirius_id`, `name`, `pubchemids`, `formulaRank`, `SiriusScore`. Written with `index=False`.
 
-- The match column is named `0` and holds a **stringified Python dict**, not parsed fields.
-- The pandas index is written as a leading `Unnamed: 0` column (135 columns out vs 133 in).
+Note that `Unnamed: 37`–`Unnamed: 39` in the output are **empty trailing columns present in the MSDIAL export itself**, not a pandas index artifact.
 
 ## Known gaps between comments and code
 
 The script's comments over-describe it. Don't trust them as a spec:
 
 - `#Next task: Sort the UA matches by the frequency of names. Keep only the 5 most frequent` is **unimplemented**.
-- The closing comment claims columns for "EI spectrum split", "a list of max masses", and "the 5 most frequent UA matches". None exist.
-- Because SIRIUS `id` is unique per row (37/37 in the sample), the `else` branch that appends to an existing dict key never executes with current inputs.
+- Because SIRIUS `id` is unique per row (37/37 in the sample), the `else` branch that appends to an existing dict key never executes with current inputs — so the inner `for ... in ML_matches` loop always runs exactly once. It exists so duplicate ids would flatten to one row per tuple rather than hiding a list in a cell.
 - `numpy`, `re`, `csv`, and `Counter` are imported but unused — leftovers from the unimplemented frequency ranking.

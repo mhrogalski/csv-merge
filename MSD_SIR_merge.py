@@ -43,10 +43,9 @@ mz_diff = 0.005 # 95% CI between MSDIAL m/z and SIRUIS m/z
 #compares each MSDial aligned feature with every SIRIUS, and selects only features within a Rt of 0.15
 #and the MLinivitro M/Z matches MSDial m/z peaks for a given aligned feature (error of 0.004 Sed, 0.004 Wtr)
 selected_matches = [] # will hold all SIRIUS features that were mactched with MSD featuers
-matches = [] #will hold names of SIRIUS features matched with MSD features
+match_records = [] #one record per (MSD feature, SIRIUS id, SIRIUS match) - unmatched MSD features contribute none
 
-for label, row in MSD.iterrows(): 
-  MSDIAL_matches = []
+for label, row in MSD.iterrows():
   #make a dictionary to hold the key (name) and value (mechanistic target) pairs
   tmp_dict = {}
   for title, SIRIUS_row in SIRIUS_pd.iterrows():
@@ -67,15 +66,29 @@ for label, row in MSD.iterrows():
             value = tmp_dict[tmp2] #gets list of values associated with a key(name)
             value.append(tmp) #adds new row.ID, score with the same name match
             tmp_dict.update({tmp2: value}) #updates dictionary with new match
-  MSDIAL_matches.append(tmp_dict) #only adds matching compounds to lists
-  matches.append(MSDIAL_matches) 
+  #flattens the dict into one record per match; an MSD feature with 2 SIRIUS hits yields 2 records,
+  #and one with no hits yields none, so unmatched features drop out of the output entirely
+  for sirius_id, ML_matches in tmp_dict.items():
+    for name, pubchemids, formulaRank, SiriusScore in ML_matches:
+      match_records.append({
+        "MSD_row": label, #positional handle back into MSD, dropped before export
+        "sirius_id": sirius_id,
+        "name": name,
+        "pubchemids": pubchemids,
+        "formulaRank": formulaRank,
+        "SiriusScore": SiriusScore,
+      })
 
 #-------------------------------------------------------------------------------------------------------------------------------
 
 #Next task: Sort the UA matches by the frequency of names. Keep only the 5 most frequent names for each MSD alignment
-matches_df = pd.DataFrame(matches) 
-results = pd.concat([MSD, matches_df], axis=1).reindex(MSD.index) #Merge SIRIUS results with MSDIAL dataframe & export
+match_cols = ["MSD_row", "sirius_id", "name", "pubchemids", "formulaRank", "SiriusScore"]
+matches_df = pd.DataFrame(match_records, columns=match_cols)
 
-#outputs MSDIAL csv with additional columns for EI spectrum split, a list of max masses, and the 5 most frequent UA matches
-results.to_csv(output_location)
-print(f"Wrote {len(results)} rows to {output_location}")
+#repeats the MSDIAL row once per match, then glues the SIRIUS columns alongside it
+repeated_MSD = MSD.loc[matches_df["MSD_row"].tolist()].reset_index(drop=True)
+results = pd.concat([repeated_MSD, matches_df.drop(columns="MSD_row").reset_index(drop=True)], axis=1)
+
+#outputs one row per MSDIAL/SIRIUS match, with the SIRIUS hit split into its own columns
+results.to_csv(output_location, index=False)
+print(f"Wrote {len(results)} matched rows (from {matches_df['MSD_row'].nunique()} MSDIAL features) to {output_location}")
