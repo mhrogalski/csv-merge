@@ -12,6 +12,10 @@ from pathlib import Path
 #NOTE: need to convert Retention time in sec to min, label new column as RT
 
 
+#sheet names in the output workbook; blankfilter reads and rewrites both
+SHEET_MERGED = "Merged"
+SHEET_FILTERED = "Filtered"
+
 #reads .xlsx/.xls with read_excel and anything else (.csv/.txt) with read_csv
 def read_table(path):
     if path.suffix.lower() in (".xlsx", ".xls"):
@@ -29,7 +33,7 @@ def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
     #timestamped name (local time) so each run keeps its own results, e.g.
     #2026_08_10_14_30_output_061626_SCRECsoil_Neg_PFASlib.csv
     timestamp = datetime.now().strftime("%Y_%m_%d_%H_%M")
-    output_location = output_dir / f"{timestamp}_output.csv"
+    output_location = output_dir / f"{timestamp}_output.xlsx"
 
     #Update RT and M/Z merge windows
     rt_diff = 0.28 #95% CI RT diff btwn FullScan & AutoMSMS MSD stds
@@ -81,13 +85,27 @@ def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
     match_cols = ["MSD_row", "sirius_id", "name", "pubchemids", "formulaRank", "SiriusScore"]
     matches_df = pd.DataFrame(match_records, columns=match_cols)
 
-    #repeats the MSDIAL row once per match, then glues the SIRIUS columns alongside it
-    repeated_MSD = MSD.loc[matches_df["MSD_row"].tolist()].reset_index(drop=True)
-    results = pd.concat([repeated_MSD, matches_df.drop(columns="MSD_row").reset_index(drop=True)], axis=1)
+    sirius_cols = [c for c in match_cols if c != "MSD_row"]
 
-    #outputs one row per MSDIAL/SIRIUS match, with the SIRIUS hit split into its own columns
-    results.to_csv(output_location, index=False)
-    print(f"Wrote {len(results)} matched rows (from {matches_df['MSD_row'].nunique()} MSDIAL features) to {output_location}")
+    #FILTERED sheet source: one row per match, the MSDIAL row repeated for each SIRIUS hit
+    repeated_MSD = MSD.loc[matches_df["MSD_row"].tolist()].reset_index(drop=True)
+    matched = pd.concat([repeated_MSD, matches_df.drop(columns="MSD_row").reset_index(drop=True)], axis=1)
+
+    #MERGED sheet source: every MSDIAL feature exactly once. A feature with several SIRIUS hits
+    #gets them joined with '; ' in each SIRIUS column rather than spread over extra rows, so this
+    #sheet stays 1:1 with the MSDIAL export. Unmatched features keep empty SIRIUS cells.
+    as_text = matches_df.copy()
+    for c in sirius_cols:
+        as_text[c] = as_text[c].apply(lambda v: "" if pd.isna(v) else str(v))
+    collapsed = as_text.groupby("MSD_row")[sirius_cols].agg("; ".join)
+    merged_all = MSD.join(collapsed)
+
+    #two sheets in one workbook; blankfilter adds the stat columns and trims the Filtered sheet
+    with pd.ExcelWriter(output_location, engine="openpyxl") as xl:
+        merged_all.to_excel(xl, sheet_name=SHEET_MERGED, index=False)
+        matched.to_excel(xl, sheet_name=SHEET_FILTERED, index=False)
+    print(f"Wrote {len(merged_all)} merged rows and {len(matched)} matched rows "
+          f"(from {matches_df['MSD_row'].nunique()} MSDIAL features) to {output_location}")
 
     # return file location of where we put the output
     return output_location
