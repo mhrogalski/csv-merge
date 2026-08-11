@@ -1,4 +1,4 @@
-import MSD_SIR_merge
+import MSD_SIR_merge, blankfilter
 from pathlib import Path
 
 
@@ -10,3 +10,4 @@ OUTPUT_DIR = "./output"
 if __name__ == '__main__':
     outfilename = MSD_SIR_merge.peakIDmerge([MSD_file,SIRIUS_file], OUTPUT_DIR)
     #print(outfilename)
+    outfile_df = blankfilter.blankfilter(outfilename)
