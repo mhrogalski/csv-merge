@@ -56,7 +56,7 @@ def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
                 if abs((row["Average Mz"] - SIRIUS_row["ionMass"])) < mz_diff:
                     tmp2 = str(SIRIUS_row["id"])
                     #SIRIUS information you'd like included the dictionary/MSDIAL match
-                    tmp = (SIRIUS_row["name"],SIRIUS_row["pubchemids"],SIRIUS_row["formulaRank"],SIRIUS_row["SiriusScore"])
+                    tmp = (SIRIUS_row["name"],SIRIUS_row["Compound_CID"],SIRIUS_row["formulaRank"],SIRIUS_row["SiriusScore"])
                     #Adds a new key(name) to the dictionary if it isn't already there
                     if tmp2 not in tmp_dict:
                         ML_matches = []
@@ -69,12 +69,12 @@ def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
         #flattens the dict into one record per match; an MSD feature with 2 SIRIUS hits yields 2 records,
         #and one with no hits yields none, so unmatched features drop out of the output entirely
         for sirius_id, ML_matches in tmp_dict.items():
-            for name, pubchemids, formulaRank, SiriusScore in ML_matches:
+            for name, Compound_CID, formulaRank, SiriusScore in ML_matches:
                 match_records.append({
                     "MSD_row": label, #positional handle back into MSD, dropped before export
                     "sirius_id": sirius_id,
                     "name": name,
-                    "pubchemids": pubchemids,
+                    "Compound_CID": Compound_CID,
                     "formulaRank": formulaRank,
                     "SiriusScore": SiriusScore,
                 })
@@ -82,7 +82,7 @@ def run_the_beast(MSD_file:str, SIRIUS_file:str, out_dir_name)->str:
     #-------------------------------------------------------------------------------------------------------------------------------
 
     #Next task: Sort the UA matches by the frequency of names. Keep only the 5 most frequent names for each MSD alignment
-    match_cols = ["MSD_row", "sirius_id", "name", "pubchemids", "formulaRank", "SiriusScore"]
+    match_cols = ["MSD_row", "sirius_id", "name", "Compound_CID", "formulaRank", "SiriusScore"]
     matches_df = pd.DataFrame(match_records, columns=match_cols)
 
     sirius_cols = [c for c in match_cols if c != "MSD_row"]
