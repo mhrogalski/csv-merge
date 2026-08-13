@@ -1,4 +1,4 @@
-import MSD_SIR_merge, blankfilter, PubChem_Tox
+import MSD_SIR_merge, blankfilter, PubChem_Tox, PubChem_IDCheck
 from pathlib import Path
 
 
@@ -12,3 +12,4 @@ if __name__ == '__main__':
     #print(outfilename)
     outfile_filt = blankfilter.blankfilter(outfile_merge)
     outfile_tox = PubChem_Tox.toxcheck(outfile_filt, outfile_merge)
+    outfile_cid = PubChem_IDCheck.CIDcheck(outfile_tox, outfile_merge)
