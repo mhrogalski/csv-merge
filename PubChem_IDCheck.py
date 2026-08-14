@@ -23,8 +23,11 @@ PUG_REST = "https://pubchem.ncbi.nlm.nih.gov/rest/pug"
 #don't collide with anything already there, so they keep PubChem's own names.
 IDENTITY_PROPS = ["Title", "InChIKey", "MolecularFormula", "MolecularWeight"]
 
-#exact PubChem source string - membership in this source is what "on the NORMAN list" means
+#exact PubChem source strings - membership in the source is what "on the list" means here.
+#These must match PubChem's SourceName values character for character; a string that is not
+#a real source name silently makes every compound look absent rather than raising.
 NORMAN_SOURCE = "NORMAN Suspect List Exchange"
+TOX21_SOURCE = "Tox21"
 
 #PubChem asks for no more than 5 requests/second, so pause between calls
 REQUEST_PAUSE = 0.25
@@ -64,13 +67,14 @@ def fetch_identity(cids):
             for row in payload["PropertyTable"]["Properties"]}
 
 
-#one batched request for the source lists; returns {cid: True/False} for NORMAN membership.
+#one batched request returning {cid: set of source names}. Both the NORMAN and the Tox21
+#check read the same SourceName payload, so it is fetched once rather than once per list.
 #SourceName is small enough per compound (hundreds of entries) to batch safely.
-def fetch_norman(cids):
+def fetch_sources(cids):
     payload = pug_post("compound/cid/xrefs/SourceName/JSON", cids, BATCH_TIMEOUT)
     if payload is None:
         return {}
-    return {row["CID"]: NORMAN_SOURCE in row.get("SourceName", [])
+    return {row["CID"]: set(row.get("SourceName", []))
             for row in payload["InformationList"]["Information"]}
 
 
@@ -94,7 +98,7 @@ def fetch_xref_count(cid, xref):
 def fetch_pubchem_records(cids):
     identity = fetch_identity(cids)
     time.sleep(REQUEST_PAUSE)
-    norman = fetch_norman(cids)
+    sources = fetch_sources(cids)
 
     records = []
     for cid in cids:
@@ -103,6 +107,9 @@ def fetch_pubchem_records(cids):
         time.sleep(REQUEST_PAUSE)
         references = fetch_xref_count(cid, "PubMedID")
         props = identity.get(cid)
+        #None, not False, when the CID is missing from the SourceName response - "not on the
+        #list" has to stay distinguishable from "never got an answer for this CID"
+        srcs = sources.get(cid)
         records.append({
             "Compound_CID": cid,
             "PubChem_Title": (props or {}).get("Title"),
@@ -111,7 +118,8 @@ def fetch_pubchem_records(cids):
             "MolecularWeight": (props or {}).get("MolecularWeight"),
             "Patent_Count": patents,
             "Reference_Count": references,
-            "NORMAN_List": norman.get(cid),
+            "NORMAN_List": None if srcs is None else NORMAN_SOURCE in srcs,
+            "Tox21_List": None if srcs is None else TOX21_SOURCE in srcs,
             #'ok' only when PubChem actually returned identity for the CID; 'not_found'
             #means the CID is a positive integer that PubChem does not know
             "PubChem_Status": "ok" if props else "not_found",
@@ -161,6 +169,10 @@ def CIDcheck(filtered, merged_xlsx):
     #None as an empty cell but NaN as the text 'nan', so swap them back
     merged_filt["NORMAN_List"] = merged_filt["NORMAN_List"].where(
         merged_filt["NORMAN_List"].notna(), None)
+    
+    merged_filt["Tox21_List"] = merged_filt["Tox21_List"].where(
+            merged_filt["Tox21_List"].notna(), None)
+
 
     #the modified frame replaces the Filtered sheet; every other sheet is read and written
     #back untouched, since openpyxl drops any sheet the writer doesn't emit

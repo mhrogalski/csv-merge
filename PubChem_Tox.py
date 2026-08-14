@@ -3,15 +3,31 @@ import pandas as pd
 import re
 import csv
 from collections import Counter
+import tkinter as tk
+from tkinter import filedialog
 from datetime import datetime
 from pathlib import Path
 from MSD_SIR_merge import SHEET_FILTERED
 #----------------------------
 #Import PubChem tox data as df, then merge into mega sheet
-#NOTE - manually added ID column headers in downloaded CVS
-PPAR = "./Tox/Tox_test1.csv"
-ER = "./Tox/Tox_test2.csv"
-AR = "./Tox/Tox_test3.csv"
+#NOTE - manually added prefix to column headers in downloaded CVS
+
+#Function to select multiple tox csv files
+def select_tox_files():
+    root = tk.Tk()
+    root.withdraw()
+
+    tox_files = filedialog.askopenfilenames(title="Select Tox CSV files",
+                                            initialdir="./Tox",
+                                            filetypes=[
+                                                ("CSV files", "*.csv"),
+                                                ("All files", "*.*")])
+    
+    root.destroy()
+
+    if not tox_files:
+        raise SystemExit("No Tox CSV files selected.")
+    return [Path(f) for f in select_tox_files]
 
 #activity labels ranked worst to best, so max() picks the strongest call a CID got
 ACTIVITY_ORDER = ["Unspecified", "Inconclusive", "Active"]
@@ -61,22 +77,52 @@ def explode_pubchem_cids(df):
 
 #takes the frame blankfilter returned plus the workbook it came from, and writes the
 #tox-annotated version back over the Filtered sheet
-def toxcheck(filtered, merged_xlsx):
+def toxcheck(filtered, merged_xlsx, tox_files):
     merged_xlsx = Path(merged_xlsx)
     #PPAR_Activity_Type is dropped in the collapse - it is 'Potency' on every row that has one,
     #so it says nothing per CID; the *_Activity_Value columns are those potencies
-    PPAR_df = collapse_tox(pd.read_csv(PPAR),"PPAR","PPAR_Activity","PPAR_Activity_Value","BioAssay_AID")
-    ER_df = collapse_tox(pd.read_csv(ER),"ER","ER_Activity","ER_Activity_Value","ER_BioAssay_AID")
-    AR_df = collapse_tox(pd.read_csv(AR), "AR", "AR_Activity", "AR_Activity_Value", "AR_BioAssay_AID")
+    tox_dfs = []
 
-    #both sides are now one row per CID, so this outer merge is 1:1 - no duplicate CIDs
-    merged_1 = pd.merge(PPAR_df,ER_df,on="Compound_CID",how="outer",suffixes=("_ppar","_er"))
-    merged_ref = pd.merge(merged_1, AR_df,on="Compound_CID",how="outer",suffixes=("_ppar","_er", "_ar"))
-    #one Compound_Name instead of the _ppar/_er pair; a CID absent from one file has it in the other
-    merged_ref["Compound_Name"] = merged_ref.pop("Compound_Name_ppar").combine_first(
-        merged_ref.pop("Compound_Name_er"))
+    for tox_file in tox_files:
+        #Read csv
+        df = pd.read_csv(tox_file)
+        #use file name as prefix
+        prefix = tox_file.stem
+
+        tox_df = collapse_tox(
+            df,
+            prefix,
+            "Activity",
+            "Activity_Value",
+            "BioAssay_AID"
+        )
+        tox_dfs.append(tox_df)
+
+    #merge array of tox dfs into one big df using a loop
+    merged_ref = tox_dfs[0]
+
+    for tox_df in tox_dfs[1:]:
+        merged_ref = pd.merge(
+            merged_ref,
+            tox_df,
+            on="Compound_CID",
+            how="outer"
+        )
+
+    #keep 1 Compound_Name colmn
+    name_columns = [col for col in merged_ref.columns if col.startswith("Compound_Name")]
+
+    if name_columns:
+        merged_ref["Compound_Name"] = merged_ref[name_columns].bfill(axis=1).iloc[:,0]
+
+        #remove duplivate name columns
+        duplicate_name_columns = [
+            col for col in name_columns if col !="Compound_Name"
+        ]
+
+        merged_ref = merged_ref.drop(columns=duplicate_name_columns)
+
     merged_ref["Compound_CID"] = merged_ref["Compound_CID"].astype("Int64")
-
 #import filtered data
     #every sheet, so the ones this module doesn't touch survive the rewrite below
     filtered = explode_pubchem_cids(filtered)
@@ -90,6 +136,10 @@ def toxcheck(filtered, merged_xlsx):
     #share only Compound_Name so which columns get an _x/_y suffix is easy to guess wrong
     hits = (merged_filt["_merge"] == "both").sum()
     merged_filt = merged_filt.drop(columns="_merge")
+    
+    activity_cols = [col for col in merged_filt.columns if "Activity" in col]
+    merged_filt["Any_Active"] = merged_filt[activity_cols].eq("Active").any(axis=1)
+    merged_filt["Num_Active"] = merged_filt[activity_cols].eq("Active").sum(axis=1)
 
     #the annotated frame replaces the Filtered sheet; every other sheet is read and written
     #back untouched, since openpyxl drops any sheet the writer doesn't emit
