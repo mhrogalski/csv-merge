@@ -5,7 +5,12 @@ from tkinter import simpledialog
 from tkinter import filedialog
 
 
-##ADD YOUR FILE NAMES AND LOCATIONS
+##NOTE!!!
+#Some column headers in the input files must be changed. As of now, 
+#in the MS-DIAL file, samples must have "Neg" and blanks must have "Bl".
+#In the SIRIUS file, pubchemid must be changed to "Compound_CID".
+#If importing more tox files, must rename with receptor name. 
+
 
 root = tk.Tk()
 root.withdraw()

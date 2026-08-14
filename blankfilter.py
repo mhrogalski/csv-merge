@@ -5,6 +5,7 @@ import csv
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
+from tkinter import simpledialog
 from MSD_SIR_merge import SHEET_MERGED, SHEET_FILTERED
 #-----------------------------------------------------------------------------------------------------
 
@@ -15,12 +16,13 @@ BLANK_STAT_COLS = ["Blank_mean", "Blank_std", "Blank_mean_plus_3std", "Sample_ma
 #threshold multiplier - a feature is kept when its biggest sample beats this many blank thresholds
 BLANK_MULTIPLIER = 10
 
-def add_blank_stats(df, source):
+def add_blank_stats(df, source, blank_label, sample_label):
+   
     #adds the blank/sample stat columns in place and returns the same frame
     #the blank injections - MeOHBl, MtdBl3/4/5, NoInjBl in the current MSDIAL export
-    blanks = df.drop(columns=BLANK_STAT_COLS, errors="ignore").filter(like="Bl")
+    blanks = df.drop(columns=BLANK_STAT_COLS, errors="ignore").filter(like=blank_label)
     if len(blanks.columns) == 0:
-        raise ValueError(f"no columns containing 'Bl' found in {source}")
+        raise ValueError(f"no columns containing blank label found in {source}")
 
     #zeros are real non-detects, so they stay in the average and pull the blank level down
     df["Blank_mean"] = blanks.mean(axis=1)
@@ -30,9 +32,9 @@ def add_blank_stats(df, source):
 
     #ID samples
     #NOTE: this must be changed, hard coded for my sample set
-    samples = df.drop(columns=BLANK_STAT_COLS, errors="ignore").filter(like="Neg")
+    samples = df.drop(columns=BLANK_STAT_COLS, errors="ignore").filter(like=sample_label)
     if len(samples.columns) == 0:
-        raise ValueError(f"no columns containing 'Neg' in {source} - is this the right keyword?")
+        raise ValueError(f"no columns containing sample label in {source} - is this the right keyword?")
 
     # adds new column for sample max
     #NOTE remove later?
@@ -42,14 +44,19 @@ def add_blank_stats(df, source):
     return df
 
 def blankfilter(merged_xlsx):
+     #input what common text label IDs blanks vs samples for filtering
+    blank_label = simpledialog.askstring("Input Prompt", "What should be used to pick out blanks" \
+        "(must be in all blank files)?")
+    sample_label = simpledialog.askstring("Input Prompt", "What should be used to pick out samples" \
+        "(must be in all sample files)?")
     #takes the workbook peakIDmerge returned, adds blank stats to both sheets, and trims
     #the Filtered sheet to the rows that clear the blank threshold. The Merged sheet keeps
     #every MSDIAL feature so nothing is lost - only the second sheet is filtered.
     merged_xlsx = Path(merged_xlsx)
     sheets = pd.read_excel(merged_xlsx, sheet_name=None)
 
-    merged_all = add_blank_stats(sheets[SHEET_MERGED], SHEET_MERGED)
-    matched = add_blank_stats(sheets[SHEET_FILTERED], SHEET_FILTERED)
+    merged_all = add_blank_stats(sheets[SHEET_MERGED], SHEET_MERGED, blank_label, sample_label)
+    matched = add_blank_stats(sheets[SHEET_FILTERED], SHEET_FILTERED, blank_label, sample_label)
 
     # you can change how it's filetered- this is ~95% CI = avg + 3*std
     filtered = matched[matched["Sample_max"] > BLANK_MULTIPLIER * matched["Blank_mean_plus_3std"]]
